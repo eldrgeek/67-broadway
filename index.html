@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>67 Broadway</title>
+<meta name="robots" content="noindex, nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.hero{border-top:2px solid var(--ink);padding:34px 0 10px}
+.hero h1{font-size:clamp(34px,5vw,56px);line-height:1.04;font-weight:850;font-stretch:112%;margin:0 0 14px;max-width:18ch}
+.hero p{max-width:62ch;font-size:19px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0;border-top:2px solid var(--ink);margin:30px 0 60px}
+.card{padding:22px 22px 28px 0;border-bottom:1px solid var(--soft);text-decoration:none;display:block}
+.card .n{font-size:64px;font-weight:900;font-stretch:112%;line-height:1;color:var(--red)}
+.card h2{font-size:24px;font-weight:800;font-stretch:108%;margin:10px 0 6px}
+.card p{color:var(--mute);margin:0}
+.card:hover h2{text-decoration:underline}
+</style></head>
+<body>
+<header class="top"><div><b>67 Broadway</b><span id="acct"></span></div></header>
+<div id="signin" hidden></div>
+<main class="wrap" id="home" hidden>
+  <section class="hero">
+    <h1>Reopening 67 Broadway</h1>
+    <p>Three working pieces for the next stage: a conversation to get what's in your head on the record, a prototype investor site, and the thinking behind a new shape for the deal. All drafts, all for discussion.</p>
+  </section>
+  <nav class="cards">
+    <a class="card" href="interview.html"><div class="n">1</div><h2>The interview</h2><p>Claude asks you questions out loud and records the conversation on camera. Start here. Use Chrome on a laptop with a camera, and set aside 45 minutes or more.</p></a>
+    <a class="card" href="investor.html"><div class="n">2</div><h2>Investor site prototype</h2><p>A dark storefront that lights up, the licensing gates, and a model investors can run themselves.</p></a>
+    <a class="card" href="strategy.html"><div class="n">3</div><h2>Rethinking the deal</h2><p>A proposed new shape for the deal and the pitch, with the open questions it raises.</p></a>
+    <a class="card" href="admin.html" id="adminCard" hidden><div class="n">4</div><h2>Interview sessions</h2><p>Transcripts, notes and video from each session.</p></a>
+  </nav>
+</main>
+<script src="common.js"></script>
+<script>
+{
+signIn(document.getElementById('signin')).then(me => {
+  document.getElementById('home').hidden = false;
+  document.getElementById('adminCard').hidden = !me.admin;
+  const a = document.getElementById('acct');
+  a.textContent = me.email + ' · ';
+  const o = document.createElement('a'); o.href = '#'; o.textContent = 'Sign out'; o.onclick = e => { e.preventDefault(); signOut(); };
+  a.append(o);
+});
+}
+</script>
+<script src="vendor/soma-feedback/soma-chip-loader.js" data-site="67-broadway" data-no-google data-chip-base="https://soma-chip.netlify.app/" data-fallback-js="vendor/soma-feedback/soma-feedback.js" data-fallback-css="vendor/soma-feedback/soma-feedback.css" defer></script>
+</body></html>

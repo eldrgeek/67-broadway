@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The interview</title>
+<meta name="robots" content="noindex, nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;padding:26px 0 36px;border-top:2px solid var(--ink)}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.cam{position:relative;background:#000;aspect-ratio:16/9;overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+.cam .rec{position:absolute;top:10px;left:10px;background:var(--red);color:#fff;font-weight:800;font-size:13px;padding:3px 9px;display:none}
+.cam.on .rec{display:block}
+.cam .off{position:absolute;inset:0;display:grid;place-items:center;color:#aaa;font-size:15px;text-align:center;padding:20px}
+.clock{font-size:clamp(48px,6vw,80px);font-weight:900;font-stretch:112%;line-height:.95;margin-top:16px;font-variant-numeric:tabular-nums}
+.small{color:var(--mute);font-size:14px;margin:6px 0 0}
+#status{margin-top:14px;font-weight:700}
+#status.live{color:var(--red)}
+.lede,#q{font-size:clamp(26px,3.3vw,42px);line-height:1.13;font-weight:800;font-stretch:108%;margin:0 0 20px;white-space:pre-wrap}
+#q.wait{color:var(--mute)}
+#answer{width:100%;min-height:120px;font-size:19px;line-height:1.45;padding:14px;border:2px solid var(--ink);background:var(--soft);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+#talk{background:var(--red);border-color:var(--red);color:#fff;font-size:20px;padding:14px 26px;min-width:230px}
+#talk.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+ol.steps{padding-left:1.2em;margin:0 0 18px}
+ol.steps li{margin:8px 0}
+.warn{color:var(--red);font-weight:700}
+.hint{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){#talk.on{animation:p 1.4s ease-in-out infinite}@keyframes p{50%{opacity:.75}}}
+</style>
+</head>
+<body>
+<header class="top"><div><b><a href="./" style="color:inherit;text-decoration:none">67 Broadway</a> · The interview</b><span id="up" class="hint"></span></div></header>
+<div id="signin" hidden></div>
+
+<main class="wrap" id="main" hidden>
+  <div class="hero">
+    <div>
+      <div class="cam" id="cam"><video id="preview" autoplay muted playsinline></video><span class="rec">REC</span><div class="off" id="camOff">Your camera will show here.</div></div>
+      <div class="clock" id="clock">00:00</div>
+      <p class="small" id="clockNote">Recorded conversation</p>
+      <div id="status"></div>
+    </div>
+
+    <!-- setup -->
+    <div id="setup">
+      <p class="lede">Claude will ask you questions out loud, one at a time. Take your time with the answers.</p>
+      <ol class="steps">
+        <li>Use Google Chrome on a laptop or desktop with a camera, somewhere quiet. Headphones help but aren't needed.</li>
+        <li>Press the button below and allow the camera and microphone.</li>
+        <li>Press Begin. Claude speaks first. When it's your turn, press the space bar (or the red button), talk, then press it again when you're done. You can also hold the space bar while you talk.</li>
+        <li>Stop whenever you like with End. Everything is saved as you go, and next time Claude picks up where you left off.</li>
+      </ol>
+      <p class="warn" id="browserWarn" hidden>This browser can't turn your speech into text. Please open this page in Google Chrome. You can still type your answers here.</p>
+      <div class="row">
+        <button id="camBtn" class="go">Turn on camera and microphone</button>
+        <button id="begin" disabled>Begin</button>
+        <button id="resume" hidden>Continue the last conversation</button>
+      </div>
+      <p class="msg" id="setupMsg"></p>
+    </div>
+
+    <!-- live -->
+    <div id="live" hidden>
+      <p id="q" class="wait"></p>
+      <textarea id="answer" placeholder="Your answer appears here as you speak. You can also type or fix it."></textarea>
+      <div class="row">
+        <button id="talk">Press Space to talk</button>
+        <button id="send">Send answer</button>
+        <button id="repeat">Repeat question</button>
+        <button id="pause">Stop (Esc)</button>
+        <button id="end">End</button>
+      </div>
+      <p class="hint">Space starts and stops listening, or hold it while you talk. Esc stops Claude talking. Ctrl+Enter sends what's typed.</p>
+    </div>
+
+    <!-- done -->
+    <div id="done" hidden>
+      <p class="lede">Thank you, Chris.</p>
+      <p id="doneMsg">Saving the last of the video…</p>
+    </div>
+  </div>
+</main>
+
+<script src="common.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const Q = $('q');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const S = { sid: null, t0: 0, turns: [], state: 'idle', base: '', heard: '', interim: '' };
+let stream = null, ctx = null, dest = null, recorder = null, recId = '', seq = 0, ctl = null;
+const audio = new Audio();
+let lastAudio = { text: '', url: '' };
+
+const pad = n => String(n).padStart(2, '0');
+const fmt = ms => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60); };
+const now = () => Date.now() - S.t0;
+const join = (...p) => p.filter(x => x && x.trim()).join(' ').replace(/\s+/g, ' ').trim();
+
+// ---------- saved progress ----------
+const KEY = 'b67.interview';
+const saveLocal = () => store.set(KEY, JSON.stringify({ sid: S.sid, turns: S.turns }));
+let saved = null; try { saved = JSON.parse(store.get(KEY) || 'null'); } catch (e) {}
+
+signIn($('signin')).then(() => {
+  $('main').hidden = false;
+  if (!SR) $('browserWarn').hidden = false;
+  if (saved && saved.sid && saved.turns && saved.turns.length) $('resume').hidden = false;
+});
+
+// ---------- camera and recording ----------
+$('camBtn').addEventListener('click', async () => {
+  $('setupMsg').textContent = '';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+    $('preview').srcObject = stream; $('camOff').hidden = true;
+    $('camBtn').hidden = true; $('begin').disabled = false; $('begin').classList.add('go');
+    $('resume').disabled = false;
+  } catch (e) {
+    $('setupMsg').textContent = 'The camera or microphone wasn’t allowed. Click the camera icon in the address bar, allow both, and press the button again.';
+  }
+});
+function startRecording() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  dest = ctx.createMediaStreamDestination();
+  ctx.createMediaStreamSource(stream).connect(dest);
+  const el = ctx.createMediaElementSource(audio); el.connect(dest); el.connect(ctx.destination);
+  const mixed = new MediaStream([...stream.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  recorder = new MediaRecorder(mixed, { mimeType: mime, videoBitsPerSecond: 1500000, audioBitsPerSecond: 96000 });
+  recId = 'r' + Date.now(); seq = 0;
+  recorder.ondataavailable = e => { if (e.data && e.data.size) { queue.push({ sid: S.sid, rec: recId, seq: seq++, blob: e.data }); pump(); } };
+  recorder.start(4000);
+  $('cam').classList.add('on');
+}
+// uploads, one at a time, retried until they land
+const queue = []; let pumping = false, sentBytes = 0, behind = false;
+async function pump() {
+  if (pumping) return; pumping = true;
+  let wait = 2000;
+  while (queue.length) {
+    const c = queue[0];
+    try {
+      await api(`/chunk?sid=${c.sid}&rec=${c.rec}&seq=${c.seq}`, { method: 'PUT', body: c.blob });
+      queue.shift(); sentBytes += c.blob.size; wait = 2000; behind = false;
+    } catch (e) {
+      behind = true; showUp();
+      await new Promise(r => setTimeout(r, wait)); wait = Math.min(wait * 2, 30000);
+    }
+    showUp();
+  }
+  pumping = false; showUp();
+  if (S.state === 'done') finishedUploading();
+}
+function showUp() {
+  $('up').textContent = sentBytes || queue.length ? 'Video saved: ' + (sentBytes / 1048576).toFixed(1) + ' MB' + (behind ? ' · connection trouble, retrying' : queue.length > 3 ? ' · catching up' : '') : '';
+}
+addEventListener('beforeunload', e => { if ((recorder && recorder.state === 'recording') || queue.length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- state ----------
+const STATUS = {
+  thinking: 'Claude is thinking…', speaking: 'Claude is speaking. Press Space to jump in.',
+  ready: 'Your turn. Press Space to talk.', listening: 'Listening… press Space when you’re done.',
+  review: 'Listening stopped. Press Space to keep going, or Send.', paused: 'Stopped. Press Space to answer, or Repeat question to hear it again.',
+  error: 'Something went wrong.', ending: 'Wrapping up…', done: ''
+};
+function setState(s, msg) {
+  S.state = s;
+  $('status').textContent = msg || STATUS[s] || '';
+  $('status').className = s === 'listening' ? 'live' : '';
+  const t = $('talk');
+  t.classList.toggle('on', s === 'listening');
+  t.textContent = s === 'listening' ? 'Done talking' : s === 'speaking' ? 'Interrupt and talk' : 'Press Space to talk';
+  const busy = ['thinking', 'ending', 'done', 'idle'].includes(s);
+  t.disabled = !SR || busy || s === 'error';
+  $('send').disabled = busy;
+  $('repeat').disabled = busy || s === 'listening' || !lastQ();
+  $('pause').disabled = busy || s === 'paused';
+  $('end').disabled = ['ending', 'done', 'idle'].includes(s);
+}
+setInterval(() => { if (S.sid && !['done', 'idle', 'ending'].includes(S.state)) $('clock').textContent = fmt(now()); }, 500);
+const lastQ = () => { for (let i = S.turns.length - 1; i >= 0; i--) if (S.turns[i].who === 'claude') return S.turns[i].text; return ''; };
+function push(who, text, topic) {
+  const t = { n: S.turns.length + 1, who, text, t: now(), at: new Date().toISOString() };
+  if (topic) t.topic = topic;
+  S.turns.push(t); saveLocal(); return t;
+}
+
+// ---------- Claude ----------
+async function ask() {
+  setState('thinking');
+  Q.classList.add('wait'); Q.textContent = '…';
+  ctl = new AbortController();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await api('/turn', { json: { sid: S.sid, turns: S.turns, elapsed: now() }, signal: ctl.signal });
+      Q.classList.remove('wait'); Q.textContent = r.say;
+      push('claude', r.say, r.topic);
+      speak(r.say);
+      return;
+    } catch (e) {
+      if (S.state !== 'thinking') return;
+      if (e.status === 401) { location.reload(); return; }
+      if (attempt === 0) { await new Promise(r => setTimeout(r, 1500)); continue; }
+      setState('error', 'Claude couldn’t answer just now. Press Space to answer anyway, or Repeat question.');
+      $('talk').disabled = !SR;
+      Q.classList.remove('wait'); Q.textContent = lastQ() || 'Tell me a little about yourself and how you came to this.';
+    }
+  }
+}
+async function speak(text) {
+  setState('speaking');
+  try {
+    if (ctx && ctx.state === 'suspended') await ctx.resume();
+    let url = lastAudio.text === text ? lastAudio.url : '';
+    if (!url) {
+      const r = await api('/tts', { json: { text }, raw: true });
+      url = URL.createObjectURL(await r.blob());
+      if (lastAudio.url) URL.revokeObjectURL(lastAudio.url);
+      lastAudio = { text, url };
+    }
+    if (S.state !== 'speaking') return;
+    audio.src = url;
+    await audio.play();
+  } catch (e) {
+    if (S.state === 'speaking') setState('ready', 'The voice didn’t play. Read the question, then press Space to answer.');
+  }
+}
+audio.addEventListener('ended', () => { if (S.state === 'speaking') setState('ready'); });
+
+// ---------- listening ----------
+let rec = null, recWanted = false, recEnded = null;
+function startListening() {
+  if (!SR) { $('answer').focus(); return; }
+  if (!['ready', 'speaking', 'review', 'paused', 'error'].includes(S.state)) return;
+  audio.pause();
+  S.base = $('answer').value; S.heard = ''; S.interim = ''; S.talkAt = Date.now();
+  recWanted = true;
+  rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    let interim = '';
+    for (let k = e.resultIndex; k < e.results.length; k++) {
+      const r = e.results[k];
+      if (r.isFinal) S.heard = join(S.heard, r[0].transcript); else interim += r[0].transcript;
+    }
+    S.interim = interim;
+    $('answer').value = join(S.base, S.heard, S.interim);
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { recWanted = false; setState('review', 'The microphone isn’t allowed for speech. Type your answer and press Send.'); }
+  };
+  rec.onend = () => {
+    if (recWanted && S.state === 'listening') { try { rec.start(); } catch (e) {} return; }
+    if (recEnded) { recEnded(); recEnded = null; }
+  };
+  try { rec.start(); } catch (e) {}
+  setState('listening');
+}
+async function finish() {
+  if (S.state !== 'listening') return;
+  recWanted = false;
+  setState('review', 'Finishing…');
+  await new Promise(r => { recEnded = r; try { rec.stop(); } catch (e) { r(); } setTimeout(r, 1500); });
+  submit();
+}
+let confirmSkip = false;
+function submit() {
+  if (S.state === 'listening') { finish(); return; }
+  const text = $('answer').value.trim();
+  if (!text && !confirmSkip) { confirmSkip = true; $('status').textContent = 'No answer yet. Press Send again to skip this question.'; return; }
+  confirmSkip = false;
+  push('chris', text);
+  $('answer').value = '';
+  ask();
+}
+function stopAll() {
+  if (ctl) ctl.abort();
+  audio.pause();
+  if (S.state === 'listening') { recWanted = false; try { rec.stop(); } catch (e) {} }
+  if (S.state === 'thinking') { Q.classList.remove('wait'); Q.textContent = lastQ(); }
+  setState('paused');
+}
+function talk() { if (S.state === 'listening') finish(); else startListening(); }
+
+$('talk').addEventListener('click', talk);
+$('send').addEventListener('click', submit);
+$('pause').addEventListener('click', stopAll);
+$('repeat').addEventListener('click', () => { const q = lastQ(); if (q) { Q.classList.remove('wait'); Q.textContent = q; speak(q); } });
+$('answer').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
+document.addEventListener('keydown', e => {
+  if (!S.sid || ['done', 'ending', 'idle'].includes(S.state)) return;
+  if (e.key === 'Escape') { e.preventDefault(); stopAll(); return; }
+  if (e.code !== 'Space' || e.repeat || e.target.closest('input,textarea,select')) return;
+  e.preventDefault(); talk();
+});
+document.addEventListener('keyup', e => {
+  if (e.code !== 'Space' || !S.sid || e.target.closest('input,textarea,select')) return;
+  e.preventDefault();
+  if (S.state === 'listening' && Date.now() - (S.talkAt || 0) > 800) finish();
+});
+
+// ---------- start, resume, end ----------
+async function go(resume) {
+  $('begin').disabled = $('resume').disabled = true;
+  try {
+    if (resume) {
+      S.sid = saved.sid; S.turns = saved.turns;
+      S.t0 = Date.now() - (S.turns[S.turns.length - 1].t || 0) - 1000;
+    } else {
+      const r = await api('/session', { method: 'POST' });
+      S.sid = r.sid; S.turns = []; S.t0 = Date.now();
+    }
+    saveLocal();
+    startRecording();
+    $('setup').hidden = true; $('live').hidden = false;
+    if (resume) push('note', 'Chris came back after a break. Welcome him back briefly and pick up where you left off.');
+    ask();
+  } catch (e) {
+    $('begin').disabled = $('resume').disabled = false;
+    $('setupMsg').textContent = e.status === 401 ? 'You’ve been signed out. Reload the page to sign in again.' : 'Couldn’t start. Check your connection and press Begin again.';
+  }
+}
+$('begin').addEventListener('click', () => go(false));
+$('resume').addEventListener('click', () => go(true));
+
+let endArmed = false;
+$('end').addEventListener('click', async () => {
+  if (!endArmed) { endArmed = true; $('end').textContent = 'Press again to end'; setTimeout(() => { endArmed = false; $('end').textContent = 'End'; }, 4000); return; }
+  stopAll();
+  const left = $('answer').value.trim(); if (left) { push('chris', left); $('answer').value = ''; }
+  setState('ending');
+  $('live').hidden = true; $('done').hidden = false;
+  if (recorder && recorder.state !== 'inactive') { await new Promise(r => { recorder.onstop = r; recorder.stop(); }); }
+  $('cam').classList.remove('on');
+  for (let i = 0; i < 5; i++) {
+    try { await api('/end', { json: { sid: S.sid, turns: S.turns } }); break; } catch (e) { await new Promise(r => setTimeout(r, 3000)); }
+  }
+  store.set(KEY, null);
+  setState('done');
+  stream.getTracks().forEach(t => t.stop());
+  if (!queue.length) finishedUploading(); else pump();
+});
+function finishedUploading() {
+  $('doneMsg').textContent = 'Everything is saved. You can close this tab. Next time, Claude will pick up from today.';
+  showUp();
+}
+}
+</script>
+<script src="vendor/soma-feedback/soma-chip-loader.js" data-site="67-broadway" data-no-google data-chip-base="https://soma-chip.netlify.app/" data-fallback-js="vendor/soma-feedback/soma-feedback.js" data-fallback-css="vendor/soma-feedback/soma-feedback.css" defer></script>
+</body>
+</html>

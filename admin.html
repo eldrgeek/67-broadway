@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interview sessions</title>
+<meta name="robots" content="noindex, nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+h1{font-size:40px;font-weight:850;font-stretch:110%;margin:26px 0 10px}
+.s{border-top:2px solid var(--ink);padding:16px 0 22px}
+.s h2{font-size:22px;margin:0 0 4px}
+.s .meta{color:var(--mute);font-size:14px}
+.s .row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+pre{white-space:pre-wrap;background:var(--soft);padding:16px;font:15px/1.5 Archivo,system-ui,sans-serif;max-height:70vh;overflow:auto}
+video{width:100%;max-width:900px;background:#000}
+</style></head>
+<body>
+<header class="top"><div><b><a href="./" style="color:inherit;text-decoration:none">67 Broadway</a> · Interview sessions</b><a href="./">All pages</a></div></header>
+<div id="signin" hidden></div>
+<main class="wrap" id="main" hidden><h1>Interview sessions</h1><div id="list">Loading…</div></main>
+<script src="common.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+signIn($('signin')).then(async me => {
+  $('main').hidden = false;
+  if (!me.admin) { $('list').textContent = 'This page is only for Mike.'; return; }
+  const list = await api('/admin/sessions');
+  if (!list.length) { $('list').textContent = 'No sessions yet.'; return; }
+  $('list').replaceChildren(...list.map(s => {
+    const d = document.createElement('div'); d.className = 's';
+    const h = document.createElement('h2'); h.textContent = new Date(+s.sid.slice(1)).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const m = document.createElement('div'); m.className = 'meta';
+    m.textContent = `${s.turns || 0} turns · ${s.status || ''} · ${s.email || ''}`;
+    const row = document.createElement('div'); row.className = 'row';
+    const out = document.createElement('div');
+    for (const f of s.files.filter(f => /^(summary\.txt|transcript\.md|video-.*\.webm)$/.test(f))) {
+      const b = document.createElement('button');
+      b.textContent = f === 'summary.txt' ? 'Notes' : f === 'transcript.md' ? 'Transcript' : 'Video ' + (s.files.filter(x => x.startsWith('video-')).indexOf(f) + 1);
+      b.onclick = async () => {
+        b.disabled = true; out.textContent = 'Loading…';
+        try {
+          const r = await api(`/admin/file?sid=${s.sid}&name=${encodeURIComponent(f)}`, { raw: true });
+          if (f.endsWith('.webm')) { const v = document.createElement('video'); v.controls = true; v.src = URL.createObjectURL(await r.blob()); out.replaceChildren(v); }
+          else { const p = document.createElement('pre'); p.textContent = await r.text(); out.replaceChildren(p); }
+        } catch (e) { out.textContent = 'Couldn’t load it.'; }
+        b.disabled = false;
+      };
+      row.append(b);
+    }
+    d.append(h, m, row, out); return d;
+  }));
+});
+}
+</script>
+<script src="vendor/soma-feedback/soma-chip-loader.js" data-site="67-broadway" data-no-google data-chip-base="https://soma-chip.netlify.app/" data-fallback-js="vendor/soma-feedback/soma-feedback.js" data-fallback-css="vendor/soma-feedback/soma-feedback.css" defer></script>
+</body></html>
